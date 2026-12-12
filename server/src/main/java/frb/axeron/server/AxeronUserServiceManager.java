@@ -12,8 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 
 import frb.axeron.starter.ServiceStarter;
+import frb.axeron.server.compat.HiddenApiCompat;
 import rikka.hidden.compat.PackageManagerApis;
-import rikka.hidden.compat.UserManagerApis;
 
 public class AxeronUserServiceManager extends UserServiceManager {
 
@@ -58,7 +58,7 @@ public class AxeronUserServiceManager extends UserServiceManager {
             public void onApkChanged() {
                 String newSourceDir = null;
 
-                for (int userId : UserManagerApis.getUserIdsNoThrow()) {
+                for (int userId : HiddenApiCompat.getUserIdsNoThrow()) {
                     PackageInfo pi = PackageManagerApis.getPackageInfoNoThrow(packageName, 0, userId);
                     if (pi != null && pi.applicationInfo != null && pi.applicationInfo.sourceDir != null) {
                         newSourceDir = pi.applicationInfo.sourceDir;

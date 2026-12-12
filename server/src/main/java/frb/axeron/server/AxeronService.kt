@@ -28,6 +28,7 @@ import android.os.SystemClock
 import android.system.Os
 import frb.axeron.server.ServerConstants.PERMISSION
 import frb.axeron.server.ServerConstants.SHIZUKU_MANAGER_APPLICATION_ID
+import frb.axeron.server.compat.HiddenApiCompat
 import frb.axeron.server.api.RemoteProcessHolder
 import frb.axeron.server.axsh.AxshServer
 import frb.axeron.server.util.HandlerUtil
@@ -273,7 +274,7 @@ open class AxeronService :
          */
         fun resolveRunningManager(): RunningManager? {
             val apk = System.getProperty("java.class.path")?.substringBefore(':') ?: return null
-            val owner = PackageManagerApis.getInstalledPackagesNoThrow(0, 0)
+            val owner = HiddenApiCompat.getInstalledPackagesNoThrow(0, 0)
                 .firstOrNull { it?.applicationInfo?.sourceDir == apk } ?: return null
             val digest = certDigest(owner.packageName) ?: return null
             return RunningManager(owner.packageName, owner.applicationInfo!!.uid, digest)
@@ -302,7 +303,7 @@ open class AxeronService :
 
         fun sendBinderToClient(binder: IBinder, userId: Int) {
             try {
-                for (pi in PackageManagerApis.getInstalledPackagesNoThrow(
+                for (pi in HiddenApiCompat.getInstalledPackagesNoThrow(
                     PackageManager.GET_PERMISSIONS.toLong(),
                     userId
                 )) {
@@ -319,13 +320,13 @@ open class AxeronService :
         }
 
         fun sendBinderToManager(binder: IBinder) {
-            for (userId in UserManagerApis.getUserIdsNoThrow()) {
+            for (userId in HiddenApiCompat.getUserIdsNoThrow()) {
                 sendBinderToManager(binder, userId)
             }
         }
 
         fun sendBinderToShizukuManager(binder: IBinder) {
-            for (userId in UserManagerApis.getUserIdsNoThrow()) {
+            for (userId in HiddenApiCompat.getUserIdsNoThrow()) {
                 sendBinderToShizukuManager(binder, userId)
             }
         }
@@ -894,7 +895,7 @@ open class AxeronService :
                 for (uid in configManager.allowedUids()) pushShizukuBinder(uid)
                 return
             }
-            for (userId in UserManagerApis.getUserIdsNoThrow()) {
+            for (userId in HiddenApiCompat.getUserIdsNoThrow()) {
                 sendBinderToClient(it.asBinder(), userId)
             }
         }
@@ -1474,7 +1475,7 @@ open class AxeronService :
 
         val users: ArrayList<Int> = ArrayList()
         if (userId == -1) {
-            users.addAll(UserManagerApis.getUserIdsNoThrow())
+            users.addAll(HiddenApiCompat.getUserIdsNoThrow())
         } else {
             users.add(userId)
         }
@@ -1483,7 +1484,7 @@ open class AxeronService :
         // so it follows upstream Shizuku: apps that already have a permission entry, plus apps
         // built on Shizuku-API (V3_SUPPORT meta-data and the API_V23 permission).
         for (user in users) {
-            val packages = PackageManagerApis.getInstalledPackagesNoThrow(
+            val packages = HiddenApiCompat.getInstalledPackagesNoThrow(
                 (PackageManager.GET_META_DATA or PackageManager.GET_PERMISSIONS).toLong(),
                 user
             )
