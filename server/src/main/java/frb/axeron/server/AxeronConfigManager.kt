@@ -8,11 +8,11 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import frb.axeron.ktx.workerHandler
 import frb.axeron.server.ServerConstants.PERMISSION
+import frb.axeron.server.compat.HiddenApiCompat
 import frb.axeron.server.util.UserHandleCompat
 import frb.axeron.shared.AxeronApiConstant
 import frb.axeron.shared.PathHelper
 import rikka.hidden.compat.PackageManagerApis
-import rikka.hidden.compat.UserManagerApis
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStreamReader
@@ -80,8 +80,8 @@ class AxeronConfigManager : ConfigManager() {
             }
         }
 
-        for (userId in UserManagerApis.getUserIdsNoThrow()) {
-            for (pi in PackageManagerApis.getInstalledPackagesNoThrow(PackageManager.GET_PERMISSIONS.toLong(), userId)) {
+        for (userId in HiddenApiCompat.getUserIdsNoThrow()) {
+            for (pi in HiddenApiCompat.getInstalledPackagesNoThrow(PackageManager.GET_PERMISSIONS.toLong(), userId)) {
                 if (pi == null ||
                     pi.applicationInfo == null ||
                     pi.requestedPermissions == null ||
