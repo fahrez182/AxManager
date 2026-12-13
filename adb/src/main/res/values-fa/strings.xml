@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adb_pairing_channel">جفت‌سازی اشکال‌زدایی بی‌سیم</string>
+    <string name="adb_pairing_searching_title">در جست‌وجوی سرویس جفت‌سازی</string>
+    <string name="adb_pairing_searching_text">در اشکال‌زدایی بی‌سیم، «جفت‌سازی دستگاه با کد» را بزن.</string>
+    <string name="adb_pairing_found_title">سرویس جفت‌سازی پیدا شد</string>
+    <string name="adb_pairing_found_text">کد شش‌رقمی نمایش‌داده‌شده در اشکال‌زدایی بی‌سیم را وارد کن.</string>
+    <string name="adb_pairing_working_title">در حال جفت‌سازی…</string>
+    <string name="adb_pairing_paired_title">جفت‌سازی موفق بود</string>
+    <string name="adb_pairing_starting_text">در حال شروع AxManager…</string>
+    <string name="adb_pairing_activated_title">AxManager فعال شد</string>
+    <string name="adb_pairing_activated_text">سرویس در حال اجراست.</string>
+    <string name="adb_pairing_failed_title">جفت‌سازی ناموفق بود</string>
+    <string name="adb_pairing_start_failed_title">AxManager شروع نشد</string>
+    <string name="adb_pairing_timeout_title">زمان جفت‌سازی تمام شد</string>
+    <string name="adb_pairing_timeout_text">اشکال‌زدایی بی‌سیم را باز کن و «تلاش دوباره» را بزن.</string>
+    <string name="adb_pairing_wrong_code">کد جفت‌سازی اشتباه است. دوباره «جفت‌سازی دستگاه با کد» را بزن.</string>
+    <string name="adb_pairing_rejected">اشکال‌زدایی بی‌سیم جفت‌سازی را نپذیرفت.</string>
+    <string name="adb_pairing_cant_connect">اتصال به سرویس اشکال‌زدایی بی‌سیم ممکن نشد.</string>
+    <string name="adb_pairing_key_failed">کلید ADB برنامه ساخته نشد.</string>
+    <string name="adb_pairing_no_connect">اتصال اشکال‌زدایی بی‌سیم پیدا نشد.</string>
+    <string name="adb_pairing_code_label">کد جفت‌سازی</string>
+    <string name="adb_pairing_action_enter_code">وارد کردن کد</string>
+    <string name="adb_pairing_action_settings">باز کردن تنظیمات</string>
+    <string name="adb_pairing_action_stop">توقف</string>
+    <string name="adb_pairing_action_retry">تلاش دوباره</string>
+</resources>

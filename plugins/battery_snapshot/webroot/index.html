@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مقایسهٔ وضعیت باتری</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="snapshot.js"></script>
+</head>
+<body>
+<main>
+  <p class="eyebrow">افزونهٔ AxManager</p>
+  <h1>مقایسهٔ وضعیت باتری</h1>
+  <p>یک‌بار پیش از بازی یا کار سنگین و یک‌بار بعد از آن وضعیت باتری را ثبت کن.</p>
+  <div class="actions">
+    <button id="before" type="button">ثبت وضعیت اولیه</button>
+    <button id="after" type="button" disabled>ثبت وضعیت بعدی</button>
+    <button id="reset" type="button" disabled>پاک کردن مقایسه</button>
+  </div>
+  <p id="notice" role="status">برای شروع، وضعیت اولیه را ثبت کن.</p>
+  <div class="snapshots">
+    <section><h2>وضعیت اولیه</h2><p class="reading" id="first">هنوز ثبت نشده</p></section>
+    <section><h2>وضعیت بعدی</h2><p class="reading" id="second">هنوز ثبت نشده</p></section>
+  </div>
+  <section id="change-card" aria-labelledby="change-title" hidden>
+    <h2 id="change-title">تغییر وضعیت</h2>
+    <p class="reading" id="change"></p>
+  </section>
+  <p class="hint">مقادیر فقط تا زمانی که این صفحه باز است نگه داشته می‌شوند. دمای باتری با دمای پردازنده فرق دارد.</p>
+</main>
+</body>
+</html>

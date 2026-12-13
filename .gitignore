@@ -5,6 +5,8 @@ local.properties
 /build
 /captures
 .externalNativeBuild
+.cxx/
+.kotlin/
 .idea
 /manager/signing.properties
 /out

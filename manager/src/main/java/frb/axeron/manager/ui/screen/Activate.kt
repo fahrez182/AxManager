@@ -1,6 +1,7 @@
 package frb.axeron.manager.ui.screen
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Adb
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Terminal
@@ -49,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.VerticalDivider
+import androidx.core.app.NotificationManagerCompat
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -91,6 +95,7 @@ import frb.axeron.manager.R
 import frb.axeron.manager.adb.ActivationLog
 import frb.axeron.manager.adb.AdbStateInfo
 import frb.axeron.manager.adb.OtgActivator
+import frb.axeron.manager.root.DirtyFragActivator
 import frb.axeron.manager.ui.component.AxCard
 import frb.axeron.manager.ui.component.AxTopAppBar
 import frb.axeron.manager.ui.component.ConfirmResult
@@ -196,6 +201,7 @@ fun ActivateScreen(navigator: DestinationsNavigator, viewModelGlobal: ViewModelG
                 WirelessDebuggingCard(activateViewModel, runner)
             }
             RootCard(activateViewModel, runner)
+            AxFragCard()
 
             ActivateSectionHeader(stringResource(R.string.activate_section_other_device))
             OtgCard(showSheet = otgSheetOpen, onShowSheetChange = { otgSheetOpen = it })
@@ -204,28 +210,69 @@ fun ActivateScreen(navigator: DestinationsNavigator, viewModelGlobal: ViewModelG
     }
 }
 
-/** Whether the app can write Secure/Global and System settings by itself, in one line. */
+private data class ActivationAccess(
+    val secure: Boolean,
+    val system: Boolean,
+    val notifications: Boolean,
+)
+
+/** Show the grants used by wireless pairing and direct settings changes. */
 @Composable
 private fun SettingsAccessCard() {
     val context = LocalContext.current
-    val access by produceState(
-        SettingsAccess.canWriteSecure(context) to SettingsAccess.canWriteSystem(context)
-    ) {
+    fun readAccess() = ActivationAccess(
+        SettingsAccess.canWriteSecure(context),
+        SettingsAccess.canWriteSystem(context),
+        NotificationManagerCompat.from(context).areNotificationsEnabled(),
+    )
+    val access by produceState(readAccess()) {
         while (true) {
             delay(2000)
-            value = SettingsAccess.canWriteSecure(context) to SettingsAccess.canWriteSystem(context)
+            value = readAccess()
+        }
+    }
+
+    fun openSettings(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.fromParts("package", context.packageName, null))
+                )
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, R.string.activate_access_settings_unavailable, Toast.LENGTH_SHORT).show()
+            } catch (_: SecurityException) {
+                Toast.makeText(context, R.string.activate_access_settings_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(context, R.string.activate_access_settings_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 
     AxCard {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AccessItem(R.string.activate_access_secure, access.first, Modifier.weight(1f))
-            VerticalDivider(modifier = Modifier.height(20.dp))
-            AccessItem(R.string.activate_access_system, access.second, Modifier.weight(1f))
+            Text(stringResource(R.string.activate_access_info), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                AccessItem(R.string.activate_access_secure, access.secure, Modifier.weight(1f))
+                VerticalDivider(modifier = Modifier.height(20.dp))
+                AccessItem(R.string.activate_access_system, access.system, Modifier.weight(1f))
+            }
+            AccessItem(R.string.activate_access_notifications, access.notifications, Modifier.fillMaxWidth())
+            TextButton(onClick = {
+                openSettings(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).setData(
+                    Uri.fromParts("package", context.packageName, null)
+                ))
+            }) { Text(stringResource(R.string.activate_access_manage_system)) }
+            TextButton(onClick = {
+                openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
+                    Settings.EXTRA_APP_PACKAGE, context.packageName
+                ))
+            }) { Text(stringResource(R.string.activate_access_manage_notifications)) }
         }
     }
 }
@@ -318,6 +365,70 @@ private fun MiuiNotificationWarning() {
         description = stringResource(R.string.notification_warn_miui),
         tint = MaterialTheme.colorScheme.error
     )
+}
+
+/**
+ * AxFrag — ephemeral (temp) root via the DirtyFrag page-cache exploit chain.
+ * One button: runs the exploit, late-loads the kernel module, deploys su/ksud
+ * and activates the KernelSU engine until the next reboot.
+ */
+@Composable
+private fun AxFragCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var busy by remember { mutableStateOf(false) }
+    var logLines by remember { mutableStateOf(listOf<String>()) }
+    var succeeded by remember { mutableStateOf<Boolean?>(null) }
+
+    ActivationMethodCard(
+        icon = Icons.Outlined.Memory,
+        title = "AxFrag — روت موقت (KernelSU)",
+        description = "روت اphemeral بدون آنلاک بوت‌لودر: اکسپلویت DirtyFrag اجرا می‌شود، ماژول کرنل late-load می‌شود و موتور KernelSU تا ریبوت بعدی فعال می‌ماند. بدون فلش، بدون ریبوت، داده‌ها دست‌نخورده.",
+        tint = if (succeeded == true) MaterialTheme.colorScheme.primary
+        else if (succeeded == false) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.primary
+    ) {
+        if (logLines.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                logLines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            onClick = {
+                busy = true
+                succeeded = null
+                logLines = listOf("[AxFrag] شروع...")
+                scope.launch(Dispatchers.IO) {
+                    val result = DirtyFragActivator.activate(context) { line ->
+                        logLines = logLines + line
+                    }
+                    succeeded = result
+                    logLines = logLines + if (result)
+                        "[AxFrag] ROOT فعال شد (ephemeral) — اپ KernelSU را باز کن"
+                    else
+                        "[AxFrag] ناموفق — لاگ بالا را بررسی کن"
+                    busy = false
+                }
+            }
+        ) {
+            ActionLabel(
+                Icons.Filled.PlayArrow,
+                if (busy) "در حال اجرا..." else "Run exploit"
+            )
+        }
+    }
 }
 
 /**
@@ -449,6 +560,7 @@ fun WirelessDebuggingCard(activateViewModel: ActivateViewModel, runner: Activati
     val success = stringResource(R.string.activate_success)
     val timeout = stringResource(R.string.activation_server_timeout)
     val pairingStarted = stringResource(R.string.activation_pairing_started)
+    val pairingUnavailable = stringResource(R.string.activation_pairing_unavailable)
 
     /** One wireless attempt; from the Start button a failure falls back to pairing. */
     fun startWireless(pairOnFailure: Boolean) = runner.run(wirelessTitle) {
@@ -460,17 +572,18 @@ fun WirelessDebuggingCard(activateViewModel: ActivateViewModel, runner: Activati
                 }
 
                 is AdbStateInfo.Failed -> if (pairOnFailure) {
-                    ActivationLog.info("Not paired yet? Starting the pairing service — follow its notification")
-                    activateViewModel.startPairingService(context)
-                    // The attempt goes on in the notification, which starts the server itself:
-                    // its outcome is this one's, so wait for the server as long as it can pair.
-                    // Other methods aren't held back meanwhile.
-                    activateViewModel.setTryToActivate(false)
-                    activateViewModel.awaitServer(
-                        success,
-                        "${ai.message}\n$pairingStarted",
-                        AdbPairingService.LIFETIME_MS
-                    )
+                    if (!activateViewModel.startPairingService(context)) {
+                        ActivationStatus.Failed("${ai.message}\n$pairingUnavailable")
+                    } else {
+                        ActivationLog.info("Pairing notification requested — open it to enter the code")
+                        // The notification takes over and starts the server after pairing.
+                        activateViewModel.setTryToActivate(false)
+                        activateViewModel.awaitServer(
+                            success,
+                            "${ai.message}\n$pairingStarted",
+                            AdbPairingService.LIFETIME_MS
+                        )
+                    }
                 } else {
                     ActivationStatus.Failed(ai.message)
                 }

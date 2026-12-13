@@ -10,6 +10,7 @@
     <string name="axeron_environment">Axeron Environment</string>
     <string name="search_label">Search</string>
     <string name="home">Home</string>
+    <string name="vscode_sim">VSCode</string>
     <string name="privilege">Privilege</string>
     <string name="privilege_plural">Privileges</string>
     <string name="plugin">Plugin</string>
@@ -238,6 +239,11 @@
     <string name="activate_access_system">System</string>
     <string name="activate_access_granted">Granted</string>
     <string name="activate_access_missing">Not granted</string>
+    <string name="activate_access_info">Wireless debugging starts the service as shell, not root. Secure access is checked after the service connects; system settings and notifications can be managed below.</string>
+    <string name="activate_access_notifications">Notifications</string>
+    <string name="activate_access_manage_system">Manage system settings access</string>
+    <string name="activate_access_manage_notifications">Manage notifications for pairing</string>
+    <string name="activate_access_settings_unavailable">Open AxManager settings in Android to manage this access.</string>
     <string name="activate_section_this_device">This device</string>
     <string name="activate_section_other_device">Another device</string>
     <string name="adb_tcp_not_active">TCP debugging isn\'t active</string>
@@ -275,6 +281,7 @@
     <string name="activation_error_count">%d errors</string>
     <string name="activation_server_timeout">The starter ran, but the AxManager server didn\'t connect. Check the log above.</string>
     <string name="activation_pairing_started">Pairing started — follow the notification to pair, then try again.</string>
+    <string name="activation_pairing_unavailable">Could not open the pairing notification. Enable AxManager notifications and try again with the app open.</string>
     <string name="activation_tcp_stop">Stop TCP debugging</string>
     <string name="activate_by_otg">Activate via OTG</string>
     <string name="activate_by_otg_desc">Use this phone as the computer: connect another phone with an OTG cable and start AxManager on it.</string>
@@ -796,4 +803,16 @@
     <string name="type_exit">Type Exit</string>
     <string name="volume_up">Volume UP</string>
     <string name="volume_down">Volume DOWN</string>
+    <string name="codm_game_mode_open">Open COD Mobile Game Mode</string>
+    <string name="codm_game_mode_manage">Manage COD Mobile Game Mode plugin</string>
+    <string name="codm_game_mode_activate">Activate AxManager to use COD Mobile Game Mode</string>
+    <string name="codm_thermal_check">Check device thermal status</string>
+    <string name="codm_thermal_none">Thermal status: no throttling reported.</string>
+    <string name="codm_thermal_light">Thermal status: light throttling.</string>
+    <string name="codm_thermal_moderate">Thermal status: moderate throttling.</string>
+    <string name="codm_thermal_severe">Thermal status: severe throttling.</string>
+    <string name="codm_thermal_critical">Thermal status: critical.</string>
+    <string name="codm_thermal_emergency">Thermal status: emergency.</string>
+    <string name="codm_thermal_shutdown">Thermal status: shutdown requested.</string>
+    <string name="codm_thermal_unavailable">Thermal status is unavailable on this device.</string>
 </resources>

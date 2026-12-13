@@ -1,0 +1,355 @@
+#!/system/bin/sh
+# Operate only on known Call of Duty Mobile packages, using Android's game-mode service.
+set -u
+PLUGIN_DIR=${0%/system/bin/*}
+# Preserve recovery data across plugin removal or an interrupted reinstall.
+STATE_DIR="${AXERONDIR:-$PLUGIN_DIR}/codm_performance_state"
+
+valid_package() {
+    case "$1" in
+        com.activision.callofduty.shooter|com.garena.game.codm|com.tencent.tmgp.kr.codm|com.vng.codmvn) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+user_id=$(cmd activity get-current-user 2>/dev/null) || { echo 'Cannot determine the current Android user.'; exit 1; }
+case "$user_id" in ''|*[!0-9]*) echo 'Cannot determine the current Android user.'; exit 1 ;; esac
+expected_user=${3:-$user_id}
+case "$expected_user" in ''|*[!0-9]*) echo 'Invalid Android user.'; exit 1 ;; esac
+[ "$expected_user" = "$user_id" ] || { echo 'Android user changed; no action taken.'; exit 1; }
+
+check_user() {
+    active_user=$(cmd activity get-current-user 2>/dev/null) || { echo 'Cannot determine the current Android user.'; return 1; }
+    [ "$active_user" = "$user_id" ] || { echo 'Android user changed; saved state is retained.'; return 1; }
+}
+
+report_identity() {
+    uid=$(id -u 2>/dev/null) || uid=unknown
+    case "$uid" in
+        0) echo 'Execution UID: 0 (root)' ;;
+        2000) echo 'Execution UID: 2000 (Android shell; not root)' ;;
+        *[!0-9]*|'') echo 'Execution UID: unknown' ;;
+        *) printf 'Execution UID: %s (not root or Android shell)\n' "$uid" ;;
+    esac
+}
+
+# Read only the version fields; do not include the full package dump in diagnostics.
+report_version() {
+    check_user || return 1
+    if ! package_dump=$(dumpsys package "$1" 2>/dev/null); then
+        echo 'Game version: unavailable'
+        return 0
+    fi
+    check_user || return 1
+    version_name=$(printf '%s\n' "$package_dump" | sed -n 's/^[[:space:]]*versionName=\(.*\)$/\1/p' | head -n 1 | cut -c 1-120)
+    version_code=$(printf '%s\n' "$package_dump" | sed -n 's/^[[:space:]]*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+    [ -n "$version_name" ] || version_name=unavailable
+    [ -n "$version_code" ] || version_code=unavailable
+    printf 'Game version: %s (code: %s)\n' "$version_name" "$version_code"
+}
+
+report_device() {
+    printf 'Device: %s %s\n' "$(getprop ro.product.manufacturer)" "$(getprop ro.product.model)"
+    printf 'Android: %s\n' "$(getprop ro.build.version.release)"
+}
+
+report_display() {
+    display_dump=$(dumpsys -t 5 display 2>/dev/null) || {
+        echo 'Display information is unavailable.'
+        return 1
+    }
+    # Read only the primary display's supported modes. Other devices in the dump and
+    # current render rate can differ from the built-in panel's advertised peak.
+    peak=$(printf '%s\n' "$display_dump" | LC_ALL=C awk '
+        /^[[:space:]]*mBaseDisplayInfo=DisplayInfo\{.*", displayId 0,/ {
+            line = $0
+            if (!sub(/^.*,[[:space:]]*supportedModes[[:space:]]*\[/, "", line)) exit
+            while (match(line, /^\{id=[^}]+\}/)) {
+                mode = substr(line, 1, RLENGTH)
+                line = substr(line, RLENGTH + 1)
+                if (!match(mode, /,[[:space:]]*fps=[0-9]+(\.[0-9]+)?[,}]/)) exit
+                fps = substr(mode, RSTART, RLENGTH - 1)
+                sub(/^.*=/, "", fps)
+                if (fps + 0 > max) max = fps + 0
+                if (line ~ /^\]/) {
+                    if (max > 0) printf "%g\n", max
+                    exit
+                }
+                if (!sub(/^,[[:space:]]*/, "", line)) exit
+            }
+            exit
+        }')
+    if [ -z "$peak" ]; then
+        echo 'Maximum refresh rate could not be read for the primary display.'
+        return 1
+    fi
+    printf 'Primary display: up to %s Hz (advertised display mode, not measured game FPS).\n' "$peak"
+}
+
+read_modes() {
+    check_user || return 1
+    output=$(cmd game list-modes "$1" 2>&1) || { printf '%s\n' "$output"; return 1; }
+    check_user || return 1
+    current=$(printf '%s\n' "$output" | sed -n 's/.*current mode: \([^,]*\), available game modes: \[.*\].*/\1/p')
+    available=$(printf '%s\n' "$output" | sed -n 's/.*available game modes: \[\([^]]*\)\].*/\1/p' | tr -d ' ')
+    case "$current" in standard|performance|battery|custom) ;; *) echo "Game mode information unavailable: $output"; return 1 ;; esac
+}
+
+report_power_saver() {
+    power_saver=$(settings get global low_power 2>/dev/null) || power_saver=
+    case "$power_saver" in
+        1) echo 'ذخیرهٔ باتری: روشن. برای مقایسهٔ فریم، یک بار با این گزینه خاموش بازی کن.' ;;
+        0) echo 'ذخیرهٔ باتری: خاموش.' ;;
+        *) echo 'ذخیرهٔ باتری: وضعیت نامشخص.'; return 1 ;;
+    esac
+}
+
+report_thermal() {
+    thermal_dump=$(dumpsys -t 5 thermalservice 2>/dev/null) || {
+        echo 'گرما: وضعیت نامشخص.'
+        return 1
+    }
+    status=$(printf '%s\n' "$thermal_dump" | LC_ALL=C awk '
+        /^[[:space:]]*IsStatusOverride: false[[:space:]]*$/ { override_off = 1 }
+        /^[[:space:]]*Thermal Status: [0-6][[:space:]]*$/ { level = $3 }
+        /^[[:space:]]*HAL Ready: true[[:space:]]*$/ { ready = 1 }
+        END { if (ready && override_off && level != "") print level }
+    ')
+    case "$status" in
+        0) echo 'گرما: اندروید فعلاً فشار گرمایی گزارش نکرده؛ پس از افت فریم دوباره بررسی کن.' ;;
+        1|2) printf 'گرما: فشار گرمایی گزارش شد (%s از ۶). کیفیت گرافیک را یک پله کمتر امتحان کن.\n' "$status" ;;
+        3|4|5|6) printf 'گرما: فشار گرمایی شدید یا بیشتر (%s از ۶). بازی را متوقف کن تا گوشی خنک شود.\n' "$status" ;;
+        *) echo 'گرما: وضعیت نامشخص.'; return 1 ;;
+    esac
+}
+
+operation=${1:-status}
+package=${2:-}
+if [ "$operation" = display ]; then
+    report_display
+    exit $?
+fi
+if [ "$operation" = status ] && [ -z "$package" ]; then
+    report_identity
+    report_device
+    found=0
+    failed=0
+    for p in com.activision.callofduty.shooter com.garena.game.codm com.tencent.tmgp.kr.codm com.vng.codmvn; do
+        if pm path --user "$user_id" "$p" >/dev/null 2>&1; then
+            found=1
+            printf 'Package: %s\n' "$p"
+            report_version "$p" || { failed=1; continue; }
+            if read_modes "$p"; then
+                printf '%s: current=%s available=%s\n' "$p" "$current" "$available"
+            else
+                failed=1
+            fi
+        fi
+    done
+    [ "$found" -eq 1 ] || echo 'No supported Call of Duty Mobile package found for the current user.'
+    exit "$failed"
+fi
+
+valid_package "$package" || { echo 'Select a supported Call of Duty Mobile package.'; exit 1; }
+pm path --user "$user_id" "$package" >/dev/null 2>&1 || { echo 'Package not installed for the current user.'; exit 1; }
+session_file="$STATE_DIR/$user_id/$package.session"
+session_token=${4:-}
+case "$session_token" in *[!0-9-]*) echo 'Invalid session token.'; exit 1 ;; esac
+case "$operation" in
+    status)
+        report_identity
+        report_device
+        printf 'Package: %s\n' "$package"
+        report_version "$package" || exit 1
+        read_modes "$package" || exit 1
+        printf 'Current: %s\nAvailable: %s\n' "$current" "$available"
+        ;;
+    config)
+        read_modes "$package" || exit 1
+        printf 'Current: %s\nAvailable: %s\n' "$current" "$available"
+        check_user || exit 1
+        output=$(cmd game list-configs "$package" 2>&1) || {
+            printf '%s\n' "$output"
+            echo 'Game intervention configuration could not be read.'
+            exit 1
+        }
+        check_user || exit 1
+        printf '%s\n' "$output"
+        ;;
+    diagnose)
+        incomplete=0
+        if read_modes "$package"; then
+            printf 'حالت بازی اندروید: %s\nحالت‌های موجود: %s\n' "$current" "$available"
+        else
+            incomplete=1
+        fi
+        check_user || exit 1
+        report_power_saver || incomplete=1
+        report_thermal || incomplete=1
+        report_display || incomplete=1
+        printf '%s\n' 'این گزارش، FPS واقعی بازی را اندازه نمی‌گیرد.'
+        exit "$incomplete"
+        ;;
+    launch|session)
+        # Do not force-stop a running game or claim that an existing session was prepared.
+        command -v pidof >/dev/null 2>&1 || { echo 'Cannot check whether the game is running.'; exit 1; }
+        if pidof "$package" >/dev/null 2>&1; then echo 'Close the game before using this launch action.'; exit 1; fi
+        launch_token=
+        if [ "$operation" = session ]; then
+            launch_token="$$-$(date +%s)"
+            case "$launch_token" in *[!0-9-]*) echo 'Cannot create a session token.'; exit 1 ;; esac
+        fi
+        enable_output=$(sh "$0" enable "$package" "$user_id" "$launch_token") || {
+            printf '%s\n' "$enable_output"
+            echo 'Game mode was not confirmed; game was not launched.'
+            exit 1
+        }
+        printf '%s\n' "$enable_output"
+        changed_by_launch=0
+        case "$enable_output" in
+            *'Performance mode confirmed. Previous mode saved for restoration.'*) changed_by_launch=1 ;;
+        esac
+        start_monitor() {
+            if [ "$operation" = session ] && [ "$changed_by_launch" = 1 ]; then
+                # The plugin service allows detached plugin-tagged jobs; never hold the WebUI pipe.
+                sh "$0" watch "$package" "$user_id" "$launch_token" </dev/null >/dev/null 2>&1 &
+                echo 'Automatic restoration monitoring requested; use manual restore if it stops.'
+            elif [ "$changed_by_launch" = 1 ]; then
+                echo 'Saved mode retained for manual restoration if necessary.'
+            else
+                echo 'The mode was already active; no automatic restoration was scheduled.'
+            fi
+        }
+        rollback_failed_launch() {
+            [ "$changed_by_launch" = 1 ] || return 0
+            current_user=$(cmd activity get-current-user 2>/dev/null) || {
+                echo 'Cannot check the current user; saved mode retained for manual restoration.'
+                return 1
+            }
+            [ "$current_user" = "$user_id" ] || {
+                echo 'Android user changed; saved mode retained for manual restoration.'
+                return 1
+            }
+            if pidof "$package" >/dev/null 2>&1; then
+                echo 'Game is running; saved mode retained.'
+                start_monitor
+                return 1
+            fi
+            sh "$0" restore "$package" "$user_id" "$launch_token" || {
+                echo 'Automatic restoration failed; saved mode retained for manual restoration.'
+                return 1
+            }
+        }
+        check_user || exit 1
+        if pidof "$package" >/dev/null 2>&1; then
+            echo 'Game started elsewhere; this launch was cancelled.'
+            start_monitor
+            exit 1
+        fi
+        check_user || exit 1
+        result=$(am start --user "$user_id" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" 2>&1) || {
+            printf '%s\n' "$result"
+            rollback_failed_launch || :
+            exit 1
+        }
+        printf '%s\n' "$result"
+        case "$result" in *Error:*|*Exception*)
+            echo 'Android did not launch the game.'
+            rollback_failed_launch || :
+            exit 1 ;;
+        esac
+        echo 'Launch requested after confirming performance mode.'
+        if [ "$operation" = session ] && [ "$changed_by_launch" = 1 ]; then
+            start_monitor
+        elif [ "$operation" = session ]; then
+            echo 'The mode was already active; no automatic restoration was scheduled.'
+        fi
+        ;;
+    watch)
+        [ -n "$session_token" ] || { echo 'Missing session token.'; exit 1; }
+        command -v pidof >/dev/null 2>&1 || exit 1
+        seen=0
+        absent=0
+        ticks=0
+        # Wait up to 60 seconds for startup and monitor for at most 3 hours.
+        while [ "$ticks" -lt 2160 ]; do
+            check_user || exit 1
+            [ -f "$session_file" ] && [ "$(cat "$session_file")" = "$session_token" ] || exit 0
+            if pidof "$package" >/dev/null 2>&1; then
+                seen=1
+                absent=0
+            elif [ "$seen" = 1 ]; then
+                absent=$((absent + 1))
+                if [ "$absent" -ge 3 ]; then
+                    # The restore command rechecks both token and process while holding its lock.
+                    sh "$0" restore "$package" "$user_id" "$session_token"
+                    exit $?
+                fi
+            elif [ "$ticks" -ge 12 ]; then
+                echo 'Game process was not observed; use manual restore.'
+                exit 1
+            fi
+            ticks=$((ticks + 1))
+            sleep 5
+        done
+        echo 'Monitoring ended; use manual restore.'
+        exit 1
+        ;;
+    enable|restore)
+        mkdir -p "$STATE_DIR/$user_id" || { echo 'Cannot create state directory.'; exit 1; }
+        lock="$STATE_DIR/$user_id/$package.lock"
+        mkdir "$lock" 2>/dev/null || { echo 'Another operation is in progress.'; exit 1; }
+        trap 'rmdir "$lock" 2>/dev/null' EXIT HUP INT TERM
+        backup="$STATE_DIR/$user_id/$package.mode"
+        if [ "$operation" = restore ]; then
+            if [ -n "$session_token" ]; then
+                [ -f "$session_file" ] && [ "$(cat "$session_file")" = "$session_token" ] || {
+                    echo 'Session changed; no action taken.'; exit 1;
+                }
+                command -v pidof >/dev/null 2>&1 || { echo 'Cannot check the game process.'; exit 1; }
+                if pidof "$package" >/dev/null 2>&1; then
+                    echo 'Game is running; saved mode retained.'; exit 1
+                fi
+            elif [ -f "$session_file" ]; then
+                rm "$session_file" || { echo 'Cannot cancel session monitoring.'; exit 1; }
+            fi
+        fi
+        read_modes "$package" || exit 1
+        if [ "$operation" = enable ]; then
+            [ ! -f "$session_file" ] || { echo 'A previous session is pending; restore it first.'; exit 1; }
+            case ",$available," in *,performance,*) ;; *) echo 'Performance mode is not available for this game.'; exit 1 ;; esac
+            if [ "$current" = performance ]; then echo 'Performance mode is already active.'; exit 0; fi
+            if [ -f "$backup" ]; then echo 'A previous mode is saved; restore it before applying again.'; exit 1; fi
+            (umask 077; printf '%s\n' "$current" > "$backup") || { echo 'Cannot save previous game mode.'; exit 1; }
+            check_user || exit 1
+            if ! cmd game mode --user "$user_id" performance "$package"; then echo 'Failed to set performance mode; the saved mode is retained.'; exit 1; fi
+            read_modes "$package" || { echo 'Mode could not be verified; the saved mode is retained.'; exit 1; }
+            [ "$current" = performance ] || { echo 'Performance mode was not confirmed; the saved mode is retained.'; exit 1; }
+            if [ -n "$session_token" ]; then
+                (umask 077; printf '%s\n' "$session_token" > "$session_file") || {
+                    echo 'Cannot save session; saved mode retained for manual restoration.'; exit 1;
+                }
+            fi
+            echo 'Performance mode confirmed. Previous mode saved for restoration.'
+        else
+            [ -f "$backup" ] || { echo 'No previous mode was saved by this plugin.'; exit 1; }
+            previous=$(cat "$backup")
+            case "$previous" in standard|battery|custom) ;; *) echo 'Saved mode is invalid; no change made.'; exit 1 ;; esac
+            if [ "$current" = "$previous" ]; then
+                rm "$backup" || { echo 'Previous mode is active but saved state could not be removed.'; exit 1; }
+                [ ! -f "$session_file" ] || rm "$session_file" || { echo 'Cannot clear session.'; exit 1; }
+                echo 'Previous mode is already active.'
+                exit 0
+            fi
+            [ "$current" = performance ] || { echo 'Game mode changed elsewhere; no change made.'; exit 1; }
+            check_user || exit 1
+            if ! cmd game mode --user "$user_id" "$previous" "$package"; then echo 'Failed to restore mode; the saved mode is retained.'; exit 1; fi
+            read_modes "$package" || { echo 'Restoration could not be verified; the saved mode is retained.'; exit 1; }
+            [ "$current" = "$previous" ] || { echo 'Restored mode was not confirmed; the saved mode is retained.'; exit 1; }
+            rm "$backup" || { echo 'Mode restored but saved state could not be removed.'; exit 1; }
+            [ ! -f "$session_file" ] || rm "$session_file" || { echo 'Cannot clear session.'; exit 1; }
+            echo 'Previous mode restored.'
+        fi
+        ;;
+    *) echo 'Usage: codm-mode display or codm-mode status|config|diagnose|enable|restore|launch|session [package]'; exit 1 ;;
+esac

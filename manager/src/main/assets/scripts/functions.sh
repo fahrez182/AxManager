@@ -5,8 +5,7 @@ ui_print() {
 
 abort() {
   ui_print "$1"
-  # A half-installed plugin would still be listed and started, so drop it.
-  [ -n "$MODPATH" ] && rm -rf "$MODPATH"
+  [ -n "$PLUGPATH" ] && rm -rf "$PLUGPATH"
   rm -rf "$TMPDIR"
   exit 1
 }
@@ -73,13 +72,8 @@ api_level_arch_detect() {
 }
 
 set_perm() {
-  # chown is best effort: a shell (non-root) server can't give files to another uid, and
-  # Magisk-style scripts ask for 0:0. The mode must still be applied either way.
-  chown "$2":"$3" "$1" 2>/dev/null
+  chown "$2":"$3" "$1" || return 1
   chmod "$4" "$1" || return 1
-  # Only an explicit context is applied; Magisk's system_file default is for /system overlays.
-  [ -n "$5" ] && chcon "$5" "$1" 2>/dev/null
-  return 0
 }
 
 # $1 = MODPATH
@@ -92,18 +86,95 @@ set_perm_recursive() {
   done
 }
 
+reset_manager() {
+  local debug=$1
+
+  print_title "Resetting AxManager"
+  ui_print
+  ui_print "$AXERONDIR"
+  ui_print "- Removing plugins"
+
+  for plugin in "$AXERONDIR"/plugins/*; do
+      [ -d "$plugin" ] || continue
+
+      echo "- Mark to remove $plugin"
+      touch "$plugin/remove"
+  done
+
+  export CLASSPATH="${AXERONBIN}/ax_reignite.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite1.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite2.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite3.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite4.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite5.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite6.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite7.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite8.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite9.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite10.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite11.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite12.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite13.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite14.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite15.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite16.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite17.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite18.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite19.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite20.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite21.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite22.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite23.dex";
+  export CLASSPATH="${AXERONBIN}/ax_reignite24.dex";
+  app_process / frb.axeron.reignite.Igniter "$debug"
+
+  rm -rf "$AXERONDIR"
+
+  ui_print "Complete"
+}
+
+uninstall_axmanager() {
+  local debug=$1
+  local package=$2
+
+  print_title "Uninstalling AxManager"
+  ui_print
+
+  for plugin in "$AXERONDIR"/plugins/*; do
+      [ -d "$plugin" ] || continue
+
+      echo "- Mark to remove $plugin"
+      touch "$plugin/remove"
+  done
+
+  export CLASSPATH="${AXERONBIN}/ax_reignite.dex";
+  app_process / frb.axeron.reignite.Igniter "$debug"
+
+  rm -rf "$AXERONDIR"
+
+  echo "GoodBye :)"
+
+  sleep 3
+
+  pm uninstall "$package"
+  pkill -f axeron_server
+}
+
 install_plugin() {
   local AUTO_ENABLE=$1
-  # $TMPDIR is the cache every plugin shares at runtime; wiping it would pull it from under
-  # running plugins. The install (and customize.sh, which sees this TMPDIR) gets its own
-  # subfolder, which abort and the end of the install remove.
-  [ -n "$TMPDIR" ] || abort "! TMPDIR is not set"
+  [ -n "$AXERONDIR" ] && [ "$AXERONDIR" != / ] || { ui_print '! Invalid AxManager directory'; exit 1; }
+  # Keep the caller's cache directory and its unrelated contents intact.
+  [ -n "$TMPDIR" ] && [ "$TMPDIR" != / ] || { ui_print '! Invalid temporary directory'; exit 1; }
   TMPDIR="$TMPDIR/install"
-  rm -rf "$TMPDIR"
-  mkdir -p "$TMPDIR"
+  mkdir -p "$TMPDIR" || { ui_print '! Cannot prepare temporary directory'; exit 1; }
+  TMPDIR=$(mktemp -d "$TMPDIR/job.XXXXXXXX") || { ui_print '! Cannot create temporary directory'; exit 1; }
+  PLUGPATH=
   cd "$TMPDIR" || exit
   
   api_level_arch_detect
+
+  # Reject corrupt archives before moving an installed plugin out of the way.
+  unzip -t "$ZIPFILE" >/dev/null 2>&1 || abort '! Invalid or corrupt plugin archive'
   
   TMPPROP=$TMPDIR/module.prop
   unzip -o "$ZIPFILE" module.prop -d "$TMPDIR" >&2
@@ -116,27 +187,62 @@ install_plugin() {
   MODAUTH=$(grep_prop author "$TMPPROP")
   MODPLUGIN=$(grep_prop axeronPlugin "$TMPPROP")
 
-  # The id names the plugin's folder, which is wiped with rm -rf below: an empty id, or one
-  # with "/" or "..", would point at the whole plugins folder or outside it. Same rule as Magisk.
-  echo "$MODID" | grep -qE '^[a-zA-Z][a-zA-Z0-9._-]+$' || abort "! Invalid module id: '$MODID'"
-
-  [ -z "$MODPLUGIN" ] && abort "! This module not supporting AxManager Plugin!"
-  # A non-number would make the version test below error out and let the install through.
-  case "$MODPLUGIN" in
-    *[!0-9]*) abort "! Invalid axeronPlugin value: '$MODPLUGIN'" ;;
-  esac
+  # The module ID is used as a directory name; enforce the documented contract
+  # before touching any installed plugin or update state.
+  printf '%s\n' "$MODID" | grep -Eq '^[a-zA-Z][a-zA-Z0-9._-]+$' || abort '! Invalid plugin ID'
+  case "$MODPLUGIN" in ''|*[!0-9]*) abort '! Invalid or missing axeronPlugin version' ;; esac
 
   [ "$MODPLUGIN" -gt "$AXERONVER" ] && abort "! This module need AxManager Version >= $MODPLUGIN!"
 
   MODPATH=$MODROOT/$MODID
   MODPATH_UPDATE=$MODROOT_UPDATE/$MODID
 
-  # Tags everything customize.sh starts (e.g. a daemon launched right at install), so the
-  # igniter finds and stops it with the plugin's service. The id was validated above.
-  export AXERON_PLUGIN="$MODID"
-  
-  rm -rf "$MODPATH"
-  mkdir -p "$MODPATH"
+  # Keep the old plugin outside the scanned plugin directory while installing.
+  # A pre-existing transaction may contain the only copy after an interruption.
+  local TRANSACTION_ROOT="$AXERONDIR/plugin_install_transactions"
+  local TRANSACTION="$TRANSACTION_ROOT/$MODID"
+  mkdir -p "$MODROOT" "$MODROOT_UPDATE" "$TRANSACTION_ROOT" || abort '! Cannot prepare plugin directories'
+  mkdir "$TRANSACTION" 2>/dev/null || abort '! Installation already in progress or recovery is required'
+  local OLD_MOVED=0 NEW_CREATED=0 UPDATE_MOVED=0 UPDATE_CREATED=0 INSTALL_COMMITTED=0
+  plugin_install_cleanup() {
+    local result=$?
+    trap - EXIT HUP INT TERM
+    cd / || :
+    if [ "$INSTALL_COMMITTED" != 1 ]; then
+      [ "$result" -ne 0 ] || result=1
+      if [ "$NEW_CREATED" = 1 ]; then
+        rm -rf "$MODPATH" || ui_print "! Could not remove failed install: $MODPATH"
+      fi
+      if [ "$OLD_MOVED" = 1 ]; then
+        if [ -e "$MODPATH" ] || [ -L "$MODPATH" ] || ! mv "$TRANSACTION/previous" "$MODPATH"; then
+          ui_print "! Previous plugin retained at $TRANSACTION/previous"
+        fi
+      fi
+      if [ "$UPDATE_CREATED" = 1 ]; then
+        rm -rf "$MODPATH_UPDATE" || ui_print "! Could not remove failed update marker: $MODPATH_UPDATE"
+      fi
+      if [ "$UPDATE_MOVED" = 1 ]; then
+        if [ -e "$MODPATH_UPDATE" ] || [ -L "$MODPATH_UPDATE" ] || ! mv "$TRANSACTION/previous-update" "$MODPATH_UPDATE"; then
+          ui_print "! Previous update state retained at $TRANSACTION/previous-update"
+        fi
+      fi
+    fi
+    rm -rf "$TMPDIR"
+    # Never delete recovery data if moving a previous directory back failed.
+    if [ ! -e "$TRANSACTION/previous" ] && [ ! -L "$TRANSACTION/previous" ] &&
+       [ ! -e "$TRANSACTION/previous-update" ] && [ ! -L "$TRANSACTION/previous-update" ]; then
+      rm -rf "$TRANSACTION"
+    fi
+    exit "$result"
+  }
+  trap 'plugin_install_cleanup' EXIT
+  trap 'exit 1' HUP INT TERM
+  if [ -e "$MODPATH" ] || [ -L "$MODPATH" ]; then
+    mv "$MODPATH" "$TRANSACTION/previous" || abort '! Could not preserve previous plugin'
+    OLD_MOVED=1
+  fi
+  mkdir "$MODPATH" || abort '! Cannot create plugin directory'
+  NEW_CREATED=1
   
   print_title "$MODNAME" "by $MODAUTH"
   print_title "Powered by AxManager"
@@ -145,13 +251,14 @@ install_plugin() {
 
   if ! grep -q '^SKIPUNZIP=1$' "$MODPATH"/customize.sh 2>/dev/null; then
     ui_print "- Extracting module files"
-    unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2
-    # Owned by whoever runs the server: root in root mode (its world is /data/adb), shell otherwise.
-    set_perm_recursive "$MODPATH" "$(id -u)" "$(id -g)" 0755 0755
+    unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort '! Plugin archive extraction failed'
+    set_perm_recursive "$MODPATH" 2000 2000 0755 0755
   fi
 
   # Load customization script
-  [ -f "$MODPATH"/customize.sh ] && . "$MODPATH"/customize.sh
+  if [ -f "$MODPATH/customize.sh" ]; then
+    . "$MODPATH/customize.sh" || abort '! Plugin customization failed'
+  fi
   
   rm -rf \
   "$MODPATH"/system/placeholder "$MODPATH"/customize.sh \
@@ -161,12 +268,27 @@ install_plugin() {
   cd /
   rm -rf "$TMPDIR"
 
-  rm -rf "$MODPATH_UPDATE"
-  mkdir -p "$MODPATH_UPDATE"
-  touch "$MODPATH"/update
-  touch "$MODPATH_UPDATE"/update_install
-  [ -n "$AUTO_ENABLE" ] && [ "$AUTO_ENABLE" != "true" ] && touch "$MODPATH/disable"
-  
+  if [ -e "$MODPATH_UPDATE" ] || [ -L "$MODPATH_UPDATE" ]; then
+    mv "$MODPATH_UPDATE" "$TRANSACTION/previous-update" || abort '! Cannot preserve previous update state'
+    UPDATE_MOVED=1
+  fi
+  mkdir "$MODPATH_UPDATE" || abort '! Cannot create update marker directory'
+  UPDATE_CREATED=1
+  touch "$MODPATH"/update "$MODPATH_UPDATE"/update_install || abort '! Cannot create update markers'
+  if [ -n "$AUTO_ENABLE" ] && [ "$AUTO_ENABLE" != "true" ]; then
+    touch "$MODPATH/disable" || abort '! Cannot disable the installed plugin'
+  fi
+
+  INSTALL_COMMITTED=1
+  # Installation completed: only now discard the superseded version.
+  rm -rf "$TRANSACTION/previous" "$TRANSACTION/previous-update"
+  trap - EXIT HUP INT TERM
+  if [ ! -e "$TRANSACTION/previous" ] && [ ! -L "$TRANSACTION/previous" ] &&
+     [ ! -e "$TRANSACTION/previous-update" ] && [ ! -L "$TRANSACTION/previous-update" ]; then
+    rm -rf "$TRANSACTION"
+  else
+    ui_print "! Previous installation retained at $TRANSACTION"
+  fi
   ui_print "- Done"
 }
 

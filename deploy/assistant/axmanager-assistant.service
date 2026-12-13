@@ -1,0 +1,21 @@
+[Unit]
+Description=AxManager private inference
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=api-key:/etc/axmanager-assistant/api-key
+EnvironmentFile=-/etc/axmanager-assistant/inference.env
+WorkingDirectory=/opt/axmanager-assistant
+ExecStart=/opt/axmanager-assistant/serve.sh /opt/axmanager-assistant/llama-server /opt/axmanager-assistant/Qwen3-4B-Q4_K_M.gguf %d/api-key
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

@@ -244,4 +244,6 @@
     <string name="permission_dont_allow_countdown">拒绝 (%d秒)</string>
     <string name="uid_value">进程ID: %d</string>
     <string name="start_as_shell">以 Shell 身份启动</string>
+    <string name="codm_game_mode_open">打开 COD Mobile 游戏模式</string>
+    <string name="codm_game_mode_manage">管理 COD Mobile 游戏模式插件</string>
 </resources>

@@ -37,10 +37,14 @@ subprojects {
             signingConfigs {
                 create("frb-project") {
                     storeFile =
-                        localProperties.getProperty("signing.storeFile")?.let { file(it) }
-                    storePassword = localProperties.getProperty("signing.storePassword")
-                    keyAlias = localProperties.getProperty("signing.keyAlias")
-                    keyPassword = localProperties.getProperty("signing.keyPassword")
+                        (System.getenv("AXMANAGER_SIGNING_FILE")
+                            ?: localProperties.getProperty("signing.storeFile"))?.let { file(it) }
+                    storePassword = System.getenv("AXMANAGER_STORE_PASSWORD")
+                        ?: localProperties.getProperty("signing.storePassword")
+                    keyAlias = System.getenv("AXMANAGER_KEY_ALIAS")
+                        ?: localProperties.getProperty("signing.keyAlias")
+                    keyPassword = System.getenv("AXMANAGER_KEY_PASSWORD")
+                        ?: localProperties.getProperty("signing.keyPassword")
                 }
             }
             defaultConfig {

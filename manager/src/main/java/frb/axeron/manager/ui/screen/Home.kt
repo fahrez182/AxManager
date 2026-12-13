@@ -54,6 +54,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.dp
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.generated.destinations.ActivateScreenDestination
+import com.ramcosta.composedestinations.generated.destinations.PluginScreenDestination
 import com.ramcosta.composedestinations.generated.destinations.QuickShellScreenDestination
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import frb.axeron.manager.BuildConfig
@@ -138,6 +140,7 @@ import frb.axeron.manager.ui.util.checkNewVersion
 import frb.axeron.manager.ui.util.module.LatestVersionInfo
 import frb.axeron.manager.ui.viewmodel.ActivateViewModel
 import frb.axeron.manager.ui.viewmodel.ViewModelGlobal
+import frb.axeron.manager.ui.webui.WebUIActivity
 import frb.axeron.server.Mode
 import frb.axeron.server.ServerInfo
 import androidx.compose.ui.text.font.FontFamily
@@ -311,6 +314,25 @@ fun HomeScreen(navigator: DestinationsNavigator, viewModelGlobal: ViewModelGloba
             // With the server off, Quick Settings still works through the settings permissions
             // the server granted earlier; offer it while both are held.
             val context = LocalContext.current
+            val codmPlugin = pluginViewModel.plugins.find { it.prop.id == "codm_performance" }
+            val ready = isRunning && codmPlugin?.enabled == true && codmPlugin.hasWebUi
+            FilledTonalButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    when {
+                        !isRunning -> navigator.navigate(ActivateScreenDestination)
+                        ready -> context.startActivity(WebUIActivity.intentFor(context, "codm_performance"))
+                        else -> navigator.navigate(PluginScreenDestination)
+                    }
+                }
+            ) {
+                Text(stringResource(when {
+                    !isRunning -> R.string.codm_game_mode_activate
+                    ready -> R.string.codm_game_mode_open
+                    else -> R.string.codm_game_mode_manage
+                }))
+            }
+            if (ready) CodmThermalStatus()
             val quickSettingsOffline = remember(isRunning) {
                 !isRunning && SettingsAccess.canWriteWithoutServer(context)
             }

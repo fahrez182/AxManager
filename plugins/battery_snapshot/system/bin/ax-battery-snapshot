@@ -1,0 +1,42 @@
+#!/system/bin/sh
+# Read only the battery service. Never change or restart Android services.
+if ! reading=$(dumpsys -t 4 battery 2>/dev/null); then
+    echo 'battery_unavailable' >&2
+    exit 1
+fi
+
+printf '%s\n' "$reading" | LC_ALL=C awk -F ': *' '
+    /UPDATES STOPPED/ { frozen = 1 }
+    { sub(/^[[:space:]]+/, "", $1); sub(/[[:space:]]+$/, "", $2) }
+    $1 == "present" && $2 == "false" { absent = 1 }
+    $1 == "level" && $2 ~ /^[0-9]+$/ { level = $2 + 0; hasLevel = 1 }
+    $1 == "scale" && $2 ~ /^[0-9]+$/ { scale = $2 + 0 }
+    $1 == "temperature" && $2 ~ /^-?[0-9]+$/ && ($2 + 0) >= -400 && ($2 + 0) <= 1000 {
+        temperature = $2 + 0
+        hasTemperature = 1
+    }
+    $1 == "status" && $2 ~ /^[2-5]$/ { status = $2 + 0 }
+    $1 ~ /^(AC|USB|Wireless|Dock) powered$/ && $2 ~ /^(true|false)$/ {
+        power[$1] = $2
+    }
+    END {
+        if (frozen) { print "battery_frozen" > "/dev/stderr"; exit 1 }
+        hasPercent = hasLevel && scale > 0 && level <= scale
+        if (absent || (!hasPercent && !hasTemperature)) {
+            print "battery_unavailable" > "/dev/stderr"; exit 1
+        }
+        source = ""
+        if (power["AC powered"] == "true") source = "ac"
+        else if (power["USB powered"] == "true") source = "usb"
+        else if (power["Wireless powered"] == "true") source = "wireless"
+        else if (power["Dock powered"] == "true") source = "dock"
+        else if (power["AC powered"] == "false" && power["USB powered"] == "false" &&
+                 power["Wireless powered"] == "false" && status != 2) source = "battery"
+
+        printf "{\"percent\":"
+        if (hasPercent) printf "%.1f", 100 * level / scale; else printf "null"
+        printf ",\"temperatureTenths\":%s", hasTemperature ? temperature : "null"
+        printf ",\"status\":%s,\"source\":", status ? status : "null"
+        if (source != "") printf "\"%s\"}\n", source; else printf "null}\n"
+    }
+'

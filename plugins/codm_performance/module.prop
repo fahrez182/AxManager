@@ -1,0 +1,7 @@
+id=codm_performance
+name=COD Mobile Game Mode
+version=1.3.5
+versionCode=10305
+author=AxManager
+description=Checks and restores Android game mode for Call of Duty Mobile, and can launch the game after confirming performance mode.
+axeronPlugin=30000

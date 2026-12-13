@@ -1,0 +1,53 @@
+name: Build AxManager APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Build type (release requires your signing key)'
+        type: choice
+        default: debug
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: oracle
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          { yes || true; } | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+      - name: Build and verify APK
+        env:
+          AXMANAGER_SIGNING_KEY_BASE64: ${{ inputs.variant == 'release' && secrets.AXMANAGER_SIGNING_KEY_BASE64 || '' }}
+          AXMANAGER_STORE_PASSWORD: ${{ inputs.variant == 'release' && secrets.AXMANAGER_STORE_PASSWORD || '' }}
+          AXMANAGER_KEY_ALIAS: ${{ inputs.variant == 'release' && secrets.AXMANAGER_KEY_ALIAS || '' }}
+          AXMANAGER_KEY_PASSWORD: ${{ inputs.variant == 'release' && secrets.AXMANAGER_KEY_PASSWORD || '' }}
+          AXMANAGER_DEBUG_SIGNING_KEY_BASE64: ${{ inputs.variant == 'debug' && secrets.AXMANAGER_DEBUG_SIGNING_KEY_BASE64 || '' }}
+          AXMANAGER_DEBUG_STORE_PASSWORD: ${{ inputs.variant == 'debug' && secrets.AXMANAGER_DEBUG_STORE_PASSWORD || '' }}
+          AXMANAGER_DEBUG_KEY_ALIAS: ${{ inputs.variant == 'debug' && secrets.AXMANAGER_DEBUG_KEY_ALIAS || '' }}
+          AXMANAGER_DEBUG_KEY_PASSWORD: ${{ inputs.variant == 'debug' && secrets.AXMANAGER_DEBUG_KEY_PASSWORD || '' }}
+          BUILD_VARIANT: ${{ inputs.variant }}
+        run: bash tools/build-github-apk.sh "$BUILD_VARIANT" "$RUNNER_TEMP/axmanager-apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AxManager-${{ inputs.variant }}
+          path: ${{ runner.temp }}/axmanager-apk/
+          if-no-files-found: error

@@ -1,0 +1,7 @@
+id=battery_snapshot
+name=Battery Snapshot
+version=1.0.0
+versionCode=10000
+author=AxManager
+description=Read battery charge, temperature and power source; compare two snapshots without changing settings.
+axeronPlugin=30000
